@@ -1,0 +1,457 @@
+# NoteFlow AI — Master Builder Prompt
+> Copy this prompt into Claude, Cursor, v0, Lovable, or any AI coding tool to build the full app.
+
+---
+
+## SYSTEM CONTEXT
+
+You are a senior full-stack engineer building **NoteFlow AI** — a modern, AI-powered note-taking web app that rivals Google Keep in speed but surpasses it in intelligence and design. The app must feel fast, beautiful, and alive. Every interaction should delight the user.
+
+---
+
+## TECH STACK (NON-NEGOTIABLE)
+
+- **Framework**: Next.js 14 with App Router
+- **Styling**: Tailwind CSS + Framer Motion for animations
+- **Editor**: Tiptap (ProseMirror-based rich text editor)
+- **State**: Zustand (global) + TanStack Query (server state)
+- **Backend**: Next.js API Routes + tRPC (type-safe)
+- **Database**: PostgreSQL + Prisma ORM + pgvector extension
+- **Auth**: Clerk (preferred) or NextAuth.js with Google/GitHub OAuth
+- **AI**: Anthropic Claude API (claude-sonnet-4-20250514) for tagging, summaries, chat
+- **Embeddings**: OpenAI text-embedding-3-small via OpenAI SDK
+- **File Storage**: Cloudflare R2 (or Supabase Storage as fallback)
+- **Deployment**: Vercel + Neon PostgreSQL
+- **Cache**: Upstash Redis
+
+---
+
+## DESIGN SYSTEM
+
+### Visual Identity
+- **Dark-first** design with light mode toggle
+- **Color palette**: Primary indigo (#4F46E5), Background dark (#0F172A), Surface (#1E293B), Border (#334155)
+- **Typography**: `Geist` for UI, `JetBrains Mono` for code blocks
+- **Cards**: Glassmorphism — `bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl`
+- **Masonry grid** layout for the notes board (Pinterest-style)
+- **Framer Motion** animations on every mount/unmount/hover
+- **No loading spinners** — use skeleton screens everywhere
+
+### Component Style Rules
+- Buttons: rounded-full, subtle hover scale (1.02), press scale (0.98)
+- Inputs: borderless on dark bg, focus ring with glow effect
+- Note cards: color-coded accent border on left edge, hover lift shadow
+- Tags: pill-shaped, color-coded by AI category
+- Command palette: Cmd+K, full-screen overlay with blur backdrop
+
+---
+
+## DATABASE SCHEMA (Prisma)
+
+```prisma
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+model User {
+  id        String   @id @default(cuid())
+  clerkId   String   @unique
+  email     String   @unique
+  name      String?
+  avatar    String?
+  createdAt DateTime @default(now())
+  notes     Note[]
+  tags      Tag[]
+}
+
+model Note {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String       @default("")
+  content     Json         // Tiptap JSON
+  plainText   String       @default("")
+  color       String       @default("#1E293B")
+  isPinned    Boolean      @default(false)
+  isArchived  Boolean      @default(false)
+  isDeleted   Boolean      @default(false)
+  embedding   Unsupported("vector(1536)")?
+  tags        NoteTag[]
+  attachments Attachment[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([userId])
+}
+
+model Tag {
+  id     String    @id @default(cuid())
+  name   String
+  color  String    @default("#4F46E5")
+  isAI   Boolean   @default(false)
+  userId String
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes  NoteTag[]
+
+  @@unique([name, userId])
+}
+
+model NoteTag {
+  noteId String
+  tagId  String
+  note   Note   @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, tagId])
+}
+
+model Attachment {
+  id         String   @id @default(cuid())
+  noteId     String
+  note       Note     @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  type       String   // "image" | "audio" | "file"
+  url        String
+  filename   String
+  size       Int
+  transcript String?  // for audio attachments
+  createdAt  DateTime @default(now())
+}
+```
+
+---
+
+## FOLDER STRUCTURE
+
+```
+noteflow-ai/
+├── app/
+│   ├── (auth)/
+│   │   ├── sign-in/page.tsx
+│   │   └── sign-up/page.tsx
+│   ├── (app)/
+│   │   ├── layout.tsx          # Sidebar + main layout
+│   │   ├── page.tsx            # Dashboard / Notes board
+│   │   ├── note/[id]/page.tsx  # Note editor
+│   │   ├── chat/page.tsx       # AI Chat with notes
+│   │   ├── archive/page.tsx
+│   │   ├── trash/page.tsx
+│   │   └── settings/page.tsx
+│   ├── api/
+│   │   ├── trpc/[trpc]/route.ts
+│   │   ├── notes/
+│   │   │   ├── route.ts        # GET all, POST create
+│   │   │   └── [id]/route.ts   # GET, PATCH, DELETE
+│   │   ├── ai/
+│   │   │   ├── tag/route.ts    # Auto-tag a note
+│   │   │   ├── summarize/route.ts
+│   │   │   ├── chat/route.ts   # Streaming RAG chat
+│   │   │   └── embed/route.ts  # Generate embeddings
+│   │   └── upload/route.ts
+│   ├── layout.tsx
+│   └── globals.css
+├── components/
+│   ├── board/
+│   │   ├── NoteBoard.tsx       # Masonry grid container
+│   │   ├── NoteCard.tsx        # Individual note card
+│   │   ├── NoteCardSkeleton.tsx
+│   │   └── ColorPicker.tsx
+│   ├── editor/
+│   │   ├── NoteEditor.tsx      # Main Tiptap editor
+│   │   ├── EditorToolbar.tsx
+│   │   ├── AIActionsPanel.tsx  # Right side AI panel
+│   │   └── extensions/        # Custom Tiptap extensions
+│   ├── ai/
+│   │   ├── ChatSidebar.tsx
+│   │   ├── ChatMessage.tsx
+│   │   └── SourceCitation.tsx
+│   ├── layout/
+│   │   ├── Sidebar.tsx
+│   │   ├── SearchBar.tsx
+│   │   └── CommandPalette.tsx
+│   ├── ui/                     # shadcn/ui components
+│   └── providers/
+│       ├── QueryProvider.tsx
+│       └── ThemeProvider.tsx
+├── lib/
+│   ├── ai/
+│   │   ├── anthropic.ts        # Claude client
+│   │   ├── openai.ts           # Embeddings client
+│   │   ├── tag.ts              # Auto-tagging logic
+│   │   ├── summarize.ts
+│   │   └── rag.ts              # RAG chat logic
+│   ├── db/
+│   │   ├── prisma.ts           # Prisma client singleton
+│   │   └── queries/            # Reusable DB queries
+│   ├── trpc/
+│   │   ├── router.ts
+│   │   └── context.ts
+│   └── utils.ts
+├── hooks/
+│   ├── useNotes.ts
+│   ├── useSearch.ts
+│   ├── useAIChat.ts
+│   └── useKeyboard.ts
+├── store/
+│   └── useAppStore.ts          # Zustand global store
+├── types/
+│   └── index.ts
+├── prisma/
+│   ├── schema.prisma
+│   └── migrations/
+├── .env.local
+└── package.json
+```
+
+---
+
+## PHASE 1: CORE FEATURES — BUILD IN THIS ORDER
+
+### Step 1 — Project Setup
+```bash
+npx create-next-app@latest noteflow-ai --typescript --tailwind --app
+cd noteflow-ai
+npm install @tiptap/react @tiptap/starter-kit @tiptap/extension-placeholder
+npm install @tiptap/extension-code-block-lowlight lowlight
+npm install framer-motion zustand @tanstack/react-query
+npm install @clerk/nextjs
+npm install @prisma/client prisma
+npm install @anthropic-ai/sdk openai
+npm install @trpc/client @trpc/server @trpc/react-query @trpc/next
+npm install zod
+npx prisma init
+```
+
+### Step 2 — Authentication (Clerk)
+Wrap `app/layout.tsx` with `<ClerkProvider>`. Create middleware.ts to protect `(app)` routes. Build sign-in/sign-up pages with Clerk's `<SignIn>` and `<SignUp>` components, styled to match dark theme.
+
+### Step 3 — Database
+Run `npx prisma db push`. Enable pgvector: `CREATE EXTENSION vector;` in your Neon console. Seed with 3 sample notes per user for demo purposes.
+
+### Step 4 — Note CRUD API
+Build tRPC router with these procedures:
+- `note.getAll` — paginated, filtered by archived/deleted
+- `note.getById`
+- `note.create` — triggers AI tagging in background
+- `note.update` — debounced autosave from editor
+- `note.delete` (soft delete)
+- `note.pin`, `note.archive`
+- `note.search` — hybrid semantic + keyword search
+
+### Step 5 — Note Board (Dashboard)
+Build `NoteBoard.tsx` as a CSS Masonry grid:
+```css
+.masonry-grid {
+  columns: 5 200px;
+  column-gap: 12px;
+}
+.masonry-item {
+  break-inside: avoid;
+  margin-bottom: 12px;
+}
+```
+Animate cards in with `framer-motion` stagger:
+```tsx
+const container = { hidden: {}, show: { transition: { staggerChildren: 0.04 } } }
+const item = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0 } }
+```
+
+### Step 6 — Note Card Component
+Each card shows: title, content preview (2-3 lines), tags, date, color accent. On hover: show action buttons (pin, color, archive, delete) with smooth fade-in. Color picker popup on click.
+
+### Step 7 — Rich Text Editor
+Set up Tiptap with: StarterKit, Placeholder, CodeBlock (with syntax highlighting via lowlight), TaskList, TaskItem. Autosave every 1.5 seconds with debounce. Show word count and last saved time in footer.
+
+### Step 8 — AI Auto-Tagging
+```typescript
+// lib/ai/tag.ts
+import Anthropic from '@anthropic-ai/sdk'
+
+const client = new Anthropic()
+
+export async function autoTagNote(content: string): Promise<string[]> {
+  const response = await client.messages.create({
+    model: 'claude-sonnet-4-20250514',
+    max_tokens: 200,
+    messages: [{
+      role: 'user',
+      content: `Extract 3-5 concise topic tags from this note. Return ONLY a JSON array of lowercase strings. Note: "${content.slice(0, 1000)}"`
+    }]
+  })
+  const text = response.content[0].type === 'text' ? response.content[0].text : '[]'
+  return JSON.parse(text.match(/\[.*\]/s)?.[0] ?? '[]')
+}
+```
+Call this in a background job after note save. Update tags in DB, push to client via React Query invalidation.
+
+### Step 9 — Semantic Search
+```typescript
+// On note save: generate embedding
+import OpenAI from 'openai'
+const openai = new OpenAI()
+
+async function embedNote(text: string) {
+  const res = await openai.embeddings.create({
+    model: 'text-embedding-3-small',
+    input: text.slice(0, 8000)
+  })
+  return res.data[0].embedding
+}
+
+// Search query:
+// SELECT id, title, 1 - (embedding <=> $query_vector) AS score
+// FROM notes WHERE user_id = $user_id AND NOT is_deleted
+// ORDER BY score DESC LIMIT 20
+```
+
+### Step 10 — Search UI
+Full-width search bar at top of dashboard. As user types (debounced 300ms): run hybrid search (semantic + PostgreSQL full-text). Animate results with framer-motion. Show relevance-highlighted snippets.
+
+---
+
+## PHASE 2: AI FEATURES
+
+### AI Summary
+```typescript
+// POST /api/ai/summarize
+export async function POST(req: Request) {
+  const { content } = await req.json()
+  const stream = await client.messages.stream({
+    model: 'claude-sonnet-4-20250514',
+    max_tokens: 300,
+    messages: [{
+      role: 'user',
+      content: `Summarize this note in 3 clear bullet points:\n\n${content}`
+    }]
+  })
+  return stream.toReadableStream() // stream to client
+}
+```
+
+### AI Chat with Notes (RAG)
+```typescript
+// lib/ai/rag.ts
+export async function chatWithNotes(query: string, userId: string, history: Message[]) {
+  // 1. Embed the query
+  const queryEmbedding = await embedNote(query)
+  
+  // 2. Retrieve top-15 semantically similar note chunks
+  const relevantNotes = await prisma.$queryRaw`
+    SELECT id, title, plain_text, 
+           1 - (embedding <=> ${queryEmbedding}::vector) AS score
+    FROM notes 
+    WHERE user_id = ${userId} AND NOT is_deleted AND embedding IS NOT NULL
+    ORDER BY score DESC LIMIT 15
+  `
+  
+  // 3. Build context
+  const context = relevantNotes.map(n => 
+    `[Note: "${n.title}"]\n${n.plain_text}`
+  ).join('\n\n---\n\n')
+  
+  // 4. Stream Claude response
+  const stream = await client.messages.stream({
+    model: 'claude-sonnet-4-20250514',
+    max_tokens: 1000,
+    system: `You are a helpful assistant with access to the user's notes. Answer questions based ONLY on the provided notes. Cite note titles when referencing them. If the answer isn't in the notes, say so.\n\nUSER'S NOTES:\n${context}`,
+    messages: [...history, { role: 'user', content: query }]
+  })
+  
+  return { stream: stream.toReadableStream(), sources: relevantNotes }
+}
+```
+
+### Voice Notes
+Use MediaRecorder API in browser. On stop: upload audio blob to R2, call Whisper API for transcription, auto-generate title + summary via Claude, create note with transcript as content.
+
+---
+
+## PHASE 3: KEY UI COMPONENTS
+
+### Command Palette (Cmd+K)
+```tsx
+// components/layout/CommandPalette.tsx
+// Use cmdk library: npm install cmdk
+import { Command } from 'cmdk'
+
+// Commands: New Note, Search, Archive, AI Chat, Settings, Toggle Theme
+// Animate in/out with Framer Motion scale + opacity
+```
+
+### Sidebar
+```tsx
+// Sections: All Notes, Pinned, Tags, Archive, Trash
+// Collapsible on mobile
+// Show note count badges
+// Animate active state with layout animation
+```
+
+### Note Quick Capture (Floating Button)
+Fixed bottom-right FAB on mobile. On tap: full-screen modal editor. One-tap save. Keyboard shortcut Cmd+N on desktop.
+
+---
+
+## ENVIRONMENT VARIABLES
+
+```env
+# .env.local
+DATABASE_URL="postgresql://..."
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_..."
+CLERK_SECRET_KEY="sk_..."
+NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
+NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
+ANTHROPIC_API_KEY="sk-ant-..."
+OPENAI_API_KEY="sk-..."
+CLOUDFLARE_R2_ACCOUNT_ID="..."
+CLOUDFLARE_R2_ACCESS_KEY_ID="..."
+CLOUDFLARE_R2_SECRET_ACCESS_KEY="..."
+CLOUDFLARE_R2_BUCKET_NAME="noteflow-assets"
+UPSTASH_REDIS_URL="..."
+UPSTASH_REDIS_TOKEN="..."
+```
+
+---
+
+## PERFORMANCE REQUIREMENTS
+
+- First Contentful Paint: < 1.2s
+- Note save to server: < 200ms (optimistic update)
+- AI tagging: background, non-blocking
+- Search results: < 500ms
+- Use `next/image` for all images
+- Implement virtual scrolling for >100 notes (use `@tanstack/react-virtual`)
+
+---
+
+## QUALITY CHECKLIST
+
+Before shipping each feature:
+- [ ] Mobile responsive (test at 375px width)
+- [ ] Dark mode works correctly
+- [ ] Skeleton loading states on all async data
+- [ ] Error boundaries on all major sections
+- [ ] Keyboard navigation works
+- [ ] Optimistic updates for all mutations
+- [ ] Rate limiting on all AI endpoints (Upstash Redis)
+- [ ] Input sanitization (no XSS via Tiptap content)
+- [ ] API routes protected with Clerk auth middleware
+
+---
+
+## EXAMPLE PROMPT TO START BUILDING
+
+After reading this entire spec, start with:
+
+> "Build Phase 1 Steps 1-4 of NoteFlow AI. Set up the Next.js 14 project with Clerk auth, Prisma schema with pgvector, tRPC router for note CRUD, and the base layout with sidebar. Include all config files. Use TypeScript strictly. Add detailed comments."
+
+Then continue step by step through the phases.
+
+---
+
+*NoteFlow AI — PRD v1.0 — Built by Abderrazak*
